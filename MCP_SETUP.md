@@ -4,6 +4,8 @@ The remote MCP server edits **saved ComfyUI workflow files**. You and your teamm
 
 ## Connect an existing studio
 
+Start with the [Codex setup guide](docs/mcp/CODEX.md) or [Claude Code setup guide](docs/mcp/CLAUDE_CODE.md). See the [v1 acceptance report](docs/mcp/V1.md) for coverage and limitations.
+
 Get the HTTPS URL ending in `/mcp` and the two **public** client IDs from the studio operator. Each person runs one of the following on their own computer and signs in with their own Microsoft account. An external teammate must accept the guest invitation and use the identity invited into the studio tenant. No subscription credentials, API keys or client secrets are needed.
 
 **[Codex](https://learn.chatgpt.com/docs/extend/mcp)**
@@ -52,7 +54,7 @@ MCP writes support the studio's version 0.4 editor JSON up to 1 MiB, including n
 
 ## Upload, browse and retrieve media
 
-Both studio roles share all supported inputs and outputs. Use `list_media` with area, media type, search, offset and limit. `get_media` returns metadata and a browser link that requires studio sign-in. `upload_media` writes a new uniquely named input and returns the loader's `input_name`. `download_media` reads bytes by offset. Existing files cannot be deleted or overwritten through these tools.
+Both studio roles share all supported inputs and outputs. Use `list_media` with area, media type, search, offset and limit. `get_media` returns metadata and a browser link that requires studio sign-in. `upload_media` writes a new uniquely named input and returns the loader's `input_name`. `download_media` reads bytes by offset. Use `copy_output_to_input` to reuse a saved image, audio recording or video for a new workflow. It returns a unique input path without downloading media to the client. Existing files cannot be deleted or overwritten through these tools.
 
 For local files, have the agent run [mcp_transfer.py](deploy/azure/mcp_transfer.py) with uv. The helper calls the same remote tools in 1 MiB chunks without putting the file in chat. It opens its own Microsoft sign-in for each invocation, uses a media-only public client and keeps the token in memory. Supply the operator's public transfer configuration via `--config`, `COMFY_MCP_CONFIG` or `~/.config/comfyui-mcp.json`. Verify the endpoint and tenant before signing in.
 
@@ -70,8 +72,8 @@ Use the exact output path returned by `get_job` or `list_media`. Downloads requi
 1. Call `preview_job` with a saved workflow path. Optionally pass `input_files` such as `{"3":"input/mcp-…-frame.png"}` to bind a file to a loader for this run only. Review the returned model settings, input hashes and output prefixes. A preview lasts 15 minutes and makes no provider calls.
 2. **Both Owner and Creator can spend the studio's Foundry budget by default.** Check `get_governance`, show the preview and obtain explicit approval before setting `confirm_paid=true` on `submit_job`. The agent supplies this flag. The separate owner review mode below can require an independent decision. Use client tool approvals for `submit_job` and `cancel_job`.
 3. Submit the `preview_id` once. It doubles as the job UUID. Changes to the saved revision or input content require a fresh preview. The server reserves the ID before queuing. If the connection drops, check the same ID with `get_job` and inspect `list_jobs`. An unknown state can mean the job was never queued or ComfyUI lost history. Do not automatically resubmit. Deliberate retries require another preview. Changing the take can create another charge.
-4. Use `list_jobs` with `active`, `pending`, `in_progress`, `completed`, `failed`, `cancelled` or `all`. Call `get_job` with `wait_seconds` up to 30 and repeat while active. Results include saved media paths and browser URLs. ComfyUI queue and history are transient. Use `list_media` to find saved outputs after restarts.
-5. Use `cancel_job` for a single MCP job. Creators can cancel their own jobs and the Owner can cancel any MCP job. Browser jobs are visible but cannot be cancelled through MCP. Check actual status after requesting cancellation. A provider may continue processing or billing an already submitted request.
+4. Use `list_jobs` with `active`, `pending`, `in_progress`, `completed`, `failed`, `cancelled` or `all`. Call `get_job` with `wait_seconds` up to 30 and repeat while active. Results include saved media paths and browser URLs. MCP retains the terminal status and media metadata it observes through get_job. If ComfyUI forgets a job, get_job can return that last observation with `from_history` set. Live queue and history lists remain transient. An unobserved result can be unknown. Use `list_media` to find saved outputs after restarts.
+5. Use `cancel_job` for a single MCP job. Creators can cancel their own jobs and the Owner can cancel any MCP job. Browser jobs are visible but cannot be cancelled through MCP. Check actual status after requesting cancellation. A missing ComfyUI record with only a dispatch receipt is reported as `cancellation_requested`, not confirmed cancellation. A provider may continue processing or billing an already submitted request.
 
 Execution supports the 24 installed Foundry starter graphs and combinations of their nodes with LoadImage, LoadAudio, LoadVideo, ImageScale, ImageInvert, ImageBatch, GetVideoComponents, CreateVideo, SaveImage, SaveAudio, SaveAudioAdvanced (FLAC) and SaveVideo (MP4 with automatic codec). Unsupported nodes and bypassed graphs fail during preview. The server exposes no raw prompt submission, global interrupt or queue clearing.
 
@@ -95,7 +97,7 @@ Click **Save changes** to apply a policy immediately. Saving invalidates outstan
 
 In review mode, a confirmed Creator submission returns `pending_owner_approval` without queuing anything. Refresh the dashboard to inspect the workflow path, model settings, input filenames and expiry. Approve or deny the exact preview. The agent can poll `get_governance(preview_id=...)`. On approval, submit the same ID with the original confirmation before the 15-minute preview expires. The owner decision does not start a job. Expired or invalidated previews require a new review. Quotas, file hashes and workflow revision are rechecked at submission.
 
-Policy, UTC counters, recent activity and short-lived review records share the private `governance/studio.json` blob. Azure conditional writes prevent concurrent quota overruns. Preserve this blob across updates. Include it in backups and exclude it from lifecycle deletion. A missing blob on a cold start initializes the default open policy. A storage failure prevents operations. To upgrade, rerun both scripts below with the original state files. The image build uses Node only to obtain the pinned browser authentication library. No additional running service is required.
+Policy, UTC counters, recent activity and short-lived review records share the private `governance/studio.json` blob. Azure conditional writes prevent concurrent quota overruns. Preserve this blob across updates. Include it in backups and exclude it from lifecycle deletion. Missing or unavailable policy storage locks MCP tools, including on a cold start. For a **new** studio only, sign in to /admin and click **Initialize a new studio** once. For an existing studio with missing state, restore the original blob from backup. Initialization cannot overwrite a current policy. To upgrade, rerun both scripts below with the original state files. The image build uses Node only to obtain the pinned browser authentication library. No additional running service is required.
 
 ## Deploy alongside the Azure studio
 
@@ -139,4 +141,4 @@ curl -i -X POST "$MCP_URL"
 curl -fsS "${MCP_URL%/mcp}/.well-known/oauth-protected-resource/mcp"
 ```
 
-Expect HTTP 401 and a bearer challenge on the first request, then the canonical resource URL and tenant authorization server. Verify both users independently with `whoami`. A 403 indicates the identity, client or delegated scope lacks access. Confirm the guest's host-tenant object ID, then retry with the matching client. Verify changes on a fresh copy, including rejecting a stale revision and restoring a snapshot. No generation is needed.
+Expect HTTP 401 and a bearer challenge on the first request, then the canonical resource URL and tenant authorization server. For a fresh studio, initialize governance in the owner dashboard before tool verification. Verify both users independently with `whoami`. A 403 indicates the identity, client or delegated scope lacks access. Confirm the guest's host-tenant object ID, then retry with the matching client. Verify changes on a fresh copy, including rejecting a stale revision and restoring a snapshot. No generation is needed.

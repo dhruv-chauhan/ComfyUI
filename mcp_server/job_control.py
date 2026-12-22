@@ -9,13 +9,34 @@ from azure.core.exceptions import ResourceExistsError, ResourceNotFoundError
 from mcp.server.fastmcp.exceptions import ToolError
 
 from media_store import describe, kind, resolve
-from studio import JobNotFound, revision
+from studio import JobNotFound, JobRejected, revision
 from validation import MODELS, validate
 
 LOAD = {"LoadImage": "image", "LoadVideo": "video", "LoadAudio": "audio"}
 SAVE = {"SaveImage", "SaveVideo", "SaveAudioAdvanced", "SaveAudio"}
 LOCAL = {"ImageInvert", "ImageScale", "ImageBatch", "GetVideoComponents", "CreateVideo"}
 ACTIVE = {"pending", "in_progress"}
+VIDEO_OPTIONS = ("bit_depth", "color_space", "chroma_subsampling", "codec")
+
+
+def video_inputs(node, schema):
+    values = node.get("widgets_values", [])
+    linked = {s["name"] for s in node.get("inputs", []) if s.get("link") is not None}
+    if len(values) > 1 + len(VIDEO_OPTIONS):
+        raise ToolError("Unexpected extra CreateVideo widgets.")
+    settings = {}
+    if "fps" not in linked:
+        if not values or type(values[0]) not in (int, float) or not 1 <= values[0] <= 120:
+            raise ToolError("CreateVideo requires a frame rate of 1–120.")
+        settings["fps"] = values[0]
+    for field, value in zip(VIDEO_OPTIONS, values[1:]):
+        if field in linked:
+            continue
+        spec = schema["input"].get("optional", {}).get(field)
+        if not spec or not any(type(value) is type(v) and value == v for v in spec[1]["options"]):
+            raise ToolError(f"Invalid CreateVideo setting for {field}.")
+        settings[field] = value
+    return settings
 
 
 def output_settings(name, values):
@@ -57,7 +78,7 @@ def compile_graph(graph, schemas):
                 raise ToolError(f"Wrong input media type on node {nid}.")
             with file.open("rb") as stream:
                 media[values[0]] = hashlib.file_digest(stream, "sha256").hexdigest()
-            params = {LOAD[name]: values[0]}
+            params = {"file" if name == "LoadVideo" else LOAD[name]: values[0]}
         elif name in SAVE:
             params = output_settings(name, values)
             saves.append({"node": nid, **params})
@@ -70,21 +91,32 @@ def compile_graph(graph, schemas):
                     raise ToolError("ImageScale requires method, width and height (1–4096), and crop mode.")
                 params = dict(zip(("upscale_method", "width", "height", "crop"), values))
             elif name == "CreateVideo":
-                if not values or type(values[0]) not in (int, float) or not 1 <= values[0] <= 120:
-                    raise ToolError("CreateVideo requires a frame rate of 1–120.")
-                params = {"fps": values[0]}
+                params = video_inputs(node, schemas[name])
         else:
             raise ToolError(f"Node {name} is not enabled for MCP execution.")
         for socket in node.get("inputs", []):
             if socket.get("link") is None:
                 continue
             field = socket["name"]
-            if field in params or field not in {"image", "images", "image1", "image2", "end_image", "video", "audio"}:
+            linked_video_option = name == "CreateVideo" and field in ("fps", "bit_depth", "color_space")
+            if field in params or (not linked_video_option and field not in {
+                    "image", "images", "image1", "image2", "end_image", "video", "audio"}):
                 raise ToolError(f"Unsupported linked widget or duplicate socket at node {nid}.")
             params[field] = links[socket["link"]]
         prompt[nid] = {"class_type": name, "inputs": params}
     if not saves:
         raise ToolError("Add a supported Save node.")
+    # Only count nodes that contribute to an output ComfyUI can execute.
+    pending = [s["node"] for s in saves]
+    reachable = set()
+    while pending:
+        nid = pending.pop()
+        if nid not in reachable:
+            reachable.add(nid)
+            pending.extend(v[0] for v in prompt[nid]["inputs"].values() if isinstance(v, list))
+    unused = sorted(prompt.keys() - reachable)
+    if unused:
+        raise ToolError("Connect these nodes to a Save node or remove them before execution: " + ", ".join(unused))
     return prompt, {"models": models, "requires_paid_confirmation": bool(models), "inputs": media, "outputs": saves}
 
 
@@ -178,13 +210,18 @@ class Jobs:
         try:
             response = self.studio.request("/prompt", {
                 "prompt_id": uid, "prompt": prompt, "extra_data": {"extra_pnginfo": {"workflow": saved["workflow"]}}})
+        except JobRejected as exc:
+            self.store.upload_blob("results/" + uid, json.dumps(
+                {"id": uid, "status": "rejected", "error": str(exc), "outputs": []}).encode(), overwrite=False)
+            raise
         except ToolError:
             raise
         except Exception as exc:
             raise ToolError(f"Submission uncertain. Check job {uid} before any further action.") from exc
         if response.get("prompt_id") != uid:
             raise ToolError(f"Unexpected job receipt. Check job {uid} and the queue before retrying.")
-        return {"job_id": uid, "status": "submitted", **receipt}
+        return {"job_id": uid, "status": "submitted",
+                "invalid_nodes": sorted(response.get("node_errors", {})), **receipt}
 
     def listing(self, status, offset, limit):
         if status not in ("all", "active", "pending", "in_progress", "completed", "failed", "cancelled"):
@@ -207,7 +244,10 @@ class Jobs:
             except JobNotFound:
                 if not receipt:
                     raise
-                return {"id": uid, "status": "cancelled" if self.record("cancel/" + uid) else "unknown",
+                snapshot = self.record("results/" + uid)
+                if snapshot:
+                    return {**snapshot, "submission": receipt, "from_history": True}
+                return {"id": uid, "status": "cancellation_requested" if self.record("cancel/" + uid) else "unknown",
                         "submission": receipt}
             if job["status"] not in ACTIVE or time.monotonic() >= deadline:
                 break
@@ -216,6 +256,11 @@ class Jobs:
         error = job.get("execution_error")
         if error:
             result["error"] = {k: error.get(k) for k in ("node_id", "node_type", "exception_type")}
+        if receipt and result["status"] in {"completed", "failed", "cancelled"}:
+            try:
+                self.store.upload_blob("results/" + uid, json.dumps(result).encode(), overwrite=False)
+            except ResourceExistsError:
+                pass
         return result
 
     def cancel(self, uid, user):

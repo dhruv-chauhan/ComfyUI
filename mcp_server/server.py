@@ -168,6 +168,14 @@ def get_media(path: str) -> dict:
 
 
 @tool
+def copy_output_to_input(path: str) -> dict:
+    """Copy saved output media into a new shared input for the next shot. Returns the input path for preview_job."""
+    result = media_store.reuse_output(path)
+    studio.expiry = 0
+    return result
+
+
+@tool
 def download_media(path: str, offset: int = 0, length: int = 8192) -> dict:
     """Retrieve base64 bytes, at most 1 MiB. Use deploy/azure/mcp_transfer.py for local files."""
     return media_store.read_chunk(path, offset, length)

@@ -21,6 +21,11 @@
 <button class="primary" id="login" disabled>Sign in with Microsoft</button>
 </section>
 <div id="notice" role="status" hidden></div>
+<section id="missing" hidden>
+<h2>Studio tools locked</h2>
+<p>If this is an existing studio, restore its governance blob from backup. For a brand-new studio, initialize the default policy to allow all configured members to run jobs without quotas.</p>
+<button id="initialize">Initialize a new studio</button>
+</section>
 <div id="controls" hidden>
 <div class="row heading">
 <div><h1>Governance</h1><p>Controls apply to MCP clients. Direct ComfyUI runs are separate.</p></div>

@@ -29,7 +29,7 @@ def client():
 @pytest.fixture(autouse=True)
 def policy(monkeypatch, memory_blob):
     monkeypatch.setattr(app.governance, "blob", memory_blob)
-    monkeypatch.setattr(app.governance, "initialized", False)
+    app.governance.initialize()
 
 
 def call(client, **overrides):
@@ -73,6 +73,17 @@ def test_owner_controls(client):
     assert client.post("/admin/api", headers=headers, json=payload).status_code == 200
     assert client.post("/admin/api", headers=headers, json=payload).status_code == 409
     assert call(client, oid="guest").json()["result"]["isError"]
+    assert not call(client).json()["result"]["isError"]
+
+
+def test_missing_policy_locks_tools_even_on_cold_start(client, memory_blob):
+    memory_blob.data = None
+    assert call(client).json()["result"]["isError"]
+    assert client.get("/admin/api", headers=admin_headers()).status_code == 503
+    payload = {"action": "initialize"}
+    assert client.post("/admin/api", headers=admin_headers(oid="guest"), json=payload).status_code == 403
+    assert memory_blob.data is None
+    assert client.post("/admin/api", headers=admin_headers(), json=payload).status_code == 200
     assert not call(client).json()["result"]["isError"]
 
 

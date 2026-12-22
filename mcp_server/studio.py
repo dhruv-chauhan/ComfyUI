@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from urllib.parse import quote
 
 import httpx
-from azure.core.exceptions import ResourceExistsError
+from azure.core.exceptions import ResourceExistsError, ResourceNotFoundError
 from azure.identity import ManagedIdentityCredential
 from azure.storage.blob import ContainerClient
 from mcp.server.fastmcp.exceptions import ToolError
@@ -19,6 +19,10 @@ from validation import validate
 
 
 class JobNotFound(ToolError):
+    pass
+
+
+class JobRejected(ToolError):
     pass
 
 
@@ -64,7 +68,9 @@ class Studio:
                 raise JobNotFound("Job not found in studio history.")
             raise ToolError("Workflow not found.")
         if route == "/prompt" and response.status_code == 400:
-            raise ToolError("ComfyUI rejected the graph. Check the inputs and preview again.")
+            invalid = response.json().get("node_errors", {})
+            ids = ", ".join(str(n) for n in invalid if str(n).isdigit())
+            raise JobRejected(f"ComfyUI rejected the graph. Check nodes {ids or 'and inputs'} and preview again.")
         if response.status_code != 200 or response.headers.get("location"):
             raise ToolError(f"Studio returned HTTP {response.status_code}.")
         return response.json()
@@ -98,8 +104,11 @@ class Studio:
     def historical(self, path, version):
         if not re.fullmatch(r"[0-9]{8}T[0-9]{12}-[0-9a-f]{32}", version):
             raise ToolError("Invalid version identifier.")
-        blob = self.history.download_blob(path_key(path) + "/" + version)
-        return json.loads(blob.readall())
+        try:
+            blob = self.history.download_blob(path_key(path) + "/" + version)
+            return json.loads(blob.readall())
+        except ResourceNotFoundError:
+            raise ToolError("Snapshot not found for this workflow.") from None
 
     def save(self, path, graph, oid, operation, expected=None):
         key = path_key(path)
