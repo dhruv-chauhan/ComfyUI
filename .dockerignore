@@ -11,3 +11,4 @@ temp/**
 *.log
 **/*.parameters.json
 deploy/azure/.state.json
+mcp_server/

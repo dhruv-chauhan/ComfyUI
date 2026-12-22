@@ -2,7 +2,7 @@ name: Azure ComfyUI
 
 on:
   pull_request:
-    paths: ['deploy/azure/**', 'custom_nodes/azure_foundry/**', 'tests-unit/foundry*_test.py', '.dockerignore', '.github/workflows/azure-comfyui.yml', 'requirements.txt', 'app/user_manager.py', 'tests-unit/prompt_server_test/userdata_paths_test.py']
+    paths: ['deploy/azure/**', 'mcp_server/**', 'custom_nodes/azure_foundry/**', 'tests-unit/foundry*_test.py', '.dockerignore', '.github/workflows/azure-comfyui.yml', 'requirements.txt', 'app/user_manager.py', 'tests-unit/prompt_server_test/userdata_paths_test.py']
   workflow_dispatch:
 
 permissions:
@@ -24,6 +24,12 @@ jobs:
           az bicep build --file deploy/azure/app.bicep --outfile /tmp/app.json
           az bicep build --file deploy/azure/foundry.bicep --outfile /tmp/foundry.json
           az bicep build --file deploy/azure/media.bicep --outfile /tmp/media.json
+          az bicep build --file deploy/azure/mcp.bicep --outfile /tmp/mcp.json
+      - name: Test isolated MCP service
+        run: |
+          python3.12 -m venv /tmp/mcp-tests
+          /tmp/mcp-tests/bin/pip install -r mcp_server/requirements.lock pytest pillow
+          /tmp/mcp-tests/bin/python -m pytest -q mcp_server/tests
       - name: Test user-data routing
         run: |
           python -m pip install pytest pytest-asyncio pytest-aiohttp aiohttp requests

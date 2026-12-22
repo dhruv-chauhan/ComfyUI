@@ -264,6 +264,10 @@ Sign in with an intended user. Confirm the canvas connects, the queue updates ov
 
 The smoke test checks node registration and local processing. It does not verify paid inference. With owner authorization, run **one** suitable starter, such as `foundry-kling-first-video`, and verify the saved output in `/data/output/foundry`. For CLI testing inside the container, use `python deploy/azure/foundry_workflow.py --submit --model kling` and check its prompt ID with `python deploy/azure/foundry_workflow.py --status PROMPT_ID`. Do not submit again to check progress.
 
+## Optional agent access
+
+Follow the [MCP setup guide](MCP_SETUP.md) to enable workflow authoring from Codex and Claude Code with individual Entra identities. Keep the studio bootstrap state. The MCP service has its own allowlist and no execution tools.
+
 ## Updates and recovery
 
 - **Routine update** — build a fresh commit tag using section 4. With the queue idle, run `python3 deploy/azure/release.py --resource-group "$RG" --registry "$ACR" --tag "$TAG"` from that checkout on a POSIX host. It checks the queue, snapshots Azure Files, updates the image, verifies persistence and installs missing starters. Preserve the foundation deployment outputs. The script restores the previous image on a failed persistence check. An installer failure needs separate attention. Do not rerun bootstrap for updates.
