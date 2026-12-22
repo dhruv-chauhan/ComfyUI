@@ -48,6 +48,14 @@ def test_actor_is_per_request(client):
     assert role(call(client, oid="guest", azp="claude")) == "Creator"
 
 
+def test_transfer_restriction(client):
+    response = client.post("/mcp", headers={"Authorization": "Bearer " + token(azp="transfer")},
+                           json={"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                 "params": {"name": "list_workflows", "arguments": {}}})
+    result = response.json()["result"]
+    assert result["isError"] and "restricted" in result["content"][0]["text"]
+
+
 @pytest.mark.parametrize("kwargs,status", [
     ({"tid": "other"}, 401), ({"aud": "other"}, 401), ({"iss": "other"}, 401),
     ({"exp": 1}, 401), ({"scp": "other"}, 403), ({"oid": "other"}, 403), ({"azp": "other"}, 403)])
