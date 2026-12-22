@@ -2,3 +2,5 @@
 !*.py
 !requirements.lock
 !Dockerfile
+!dashboard/
+dashboard/node_modules/

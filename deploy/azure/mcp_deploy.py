@@ -31,6 +31,12 @@ def main():
             or entra["url"] != f"https://comfyui-mcp.{domain}/mcp"):
         parser.error("Wrong environment domain")
     registry = studio["registryName"]
+    names = {}
+    for oid in [args.owner, *args.creator]:
+        try:
+            names[str(oid)] = az("ad", "user", "show", "--id", str(oid), "--query", "displayName")
+        except RuntimeError:
+            logging.warning("Cannot read the display name for %s, using object ID", oid)
     deploy = ["deployment", "group", "create", "-g", group, "-n", "comfyui-mcp",
               "--template-file", str(ROOT / "deploy/azure/mcp.bicep"), "--parameters",
               "location=" + env["location"], "environmentName=" + env["name"],
@@ -38,6 +44,8 @@ def main():
               "studioAudience=" + studio["entraClientId"], "apiClientId=" + entra["api"]["clientId"],
               "codexClientId=" + entra["codex"]["clientId"], "claudeClientId=" + entra["claude"]["clientId"],
               "transferClientId=" + entra["transfer"]["clientId"],
+              "adminClientId=" + entra["admin"]["clientId"],
+              "memberNames=" + json.dumps(names),
               "ownerId=" + str(args.owner), "creatorIds=" + ",".join(map(str, args.creator))]
     digest = args.digest
     if not digest:

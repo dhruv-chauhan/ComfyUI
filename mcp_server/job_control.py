@@ -119,8 +119,9 @@ def outputs(job):
 
 
 class Jobs:
-    def __init__(self, studio):
+    def __init__(self, studio, governance):
         self.studio = studio
+        self.governance = governance
         self.store = studio.history
 
     def record(self, key):
@@ -147,7 +148,7 @@ class Jobs:
         record = {"path": path, "owner": oid, "revision": saved["revision"], "fingerprint": fingerprint,
                   "input_files": input_files or {}, "expires": int(time.time()) + 900}
         self.store.upload_blob("previews/" + uid, json.dumps(record).encode(), overwrite=False)
-        return {"preview_id": uid, **record, **details}
+        return {"preview_id": uid, **record, **details, "governance": self.governance.report(oid)}
 
     def submit(self, uid, oid, confirm_paid):
         check_id(uid)
@@ -167,6 +168,9 @@ class Jobs:
         receipt = {"owner": oid, "path": record["path"], "revision": record["revision"],
                    "submitted": int(time.time()), "models": [m["model"] for m in details["models"]],
                    "inputs": details["inputs"]}
+        decision = self.governance.reserve(uid, record, receipt, details)
+        if decision:
+            return decision
         try:
             self.store.upload_blob("jobs/" + uid, json.dumps(receipt).encode(), overwrite=False)
         except ResourceExistsError:
