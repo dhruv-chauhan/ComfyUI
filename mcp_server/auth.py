@@ -15,6 +15,7 @@ class Entra:
         self.tenant = settings["TENANT_ID"]
         self.audience = settings["API_ID"]
         self.clients = set(settings["CLIENT_IDS"].split(","))
+        self.transfer_id = settings.get("TRANSFER_ID")
         self.roles = {oid.strip(): "Creator" for oid in settings["CREATOR_IDS"].split(",") if oid.strip()}
         self.roles[settings["OWNER_ID"]] = "Owner"
         self.origin = "https://" + settings["MCP_HOST"]
@@ -31,10 +32,12 @@ class Entra:
         if claims["tid"] != self.tenant or claims["ver"] != "2.0":
             raise jwt.InvalidTokenError()
         oid = claims["oid"]
-        if (not oid or oid not in self.roles or claims["azp"] not in self.clients
+        if (not oid or oid not in self.roles or not claims["azp"]
+                or claims["azp"] not in self.clients | {self.transfer_id}
                 or "mcp.access" not in claims["scp"].split()):
             return None
-        return {"object_id": oid, "role": self.roles[oid], "tenant": self.tenant}
+        return {"object_id": oid, "role": self.roles[oid], "tenant": self.tenant,
+                "media_only": claims["azp"] == self.transfer_id}
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":

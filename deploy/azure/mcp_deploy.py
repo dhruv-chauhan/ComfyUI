@@ -37,6 +37,7 @@ def main():
               "registryName=" + registry, "storageName=" + studio["storageName"],
               "studioAudience=" + studio["entraClientId"], "apiClientId=" + entra["api"]["clientId"],
               "codexClientId=" + entra["codex"]["clientId"], "claudeClientId=" + entra["claude"]["clientId"],
+              "transferClientId=" + entra["transfer"]["clientId"],
               "ownerId=" + str(args.owner), "creatorIds=" + ",".join(map(str, args.creator))]
     digest = args.digest
     if not digest:

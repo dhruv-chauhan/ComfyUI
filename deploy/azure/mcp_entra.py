@@ -30,9 +30,10 @@ def main():
     if (state['tenant'], state['url']) != (args.tenant, args.url):
         parser.error('State belongs to another tenant or endpoint')
     scope = {'id': state['scope'], 'value': 'mcp.access', 'type': 'Admin', 'isEnabled': True,
-             'adminConsentDisplayName': 'Edit shared studio workflows',
-             'adminConsentDescription': 'Read and author workflows with the signed-in user’s studio permissions.'}
-    clients = {'codex': 'http://127.0.0.1/callback', 'claude': 'http://localhost:8765/callback'}
+             'adminConsentDisplayName': 'Access the shared media studio',
+             'adminConsentDescription': 'Access workflows, media and jobs with the signed-in user’s studio permissions.'}
+    clients = {'codex': 'http://127.0.0.1/callback', 'claude': 'http://localhost:8765/callback',
+               'transfer': 'http://localhost'}
     for name in ['api', *clients]:
         title = 'comfyui-mcp-' + name
         if name not in state:

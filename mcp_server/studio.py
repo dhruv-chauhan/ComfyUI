@@ -1,4 +1,4 @@
-"""Limit the backend to shared workflow files and live node definitions."""
+"""ComfyUI API and private Azure storage for the shared studio."""
 import hashlib
 import json
 import os
@@ -16,6 +16,10 @@ from azure.storage.blob import ContainerClient
 from mcp.server.fastmcp.exceptions import ToolError
 
 from validation import validate
+
+
+class JobNotFound(ToolError):
+    pass
 
 
 def path_key(path):
@@ -56,7 +60,11 @@ class Studio:
         if response.status_code == 409:
             raise ToolError("Workflow already exists. Read its revision or choose a different name.")
         if response.status_code == 404:
+            if route.startswith("/api/jobs/"):
+                raise JobNotFound("Job not found in studio history.")
             raise ToolError("Workflow not found.")
+        if route == "/prompt" and response.status_code == 400:
+            raise ToolError("ComfyUI rejected the graph. Check the inputs and preview again.")
         if response.status_code != 200 or response.headers.get("location"):
             raise ToolError(f"Studio returned HTTP {response.status_code}.")
         return response.json()

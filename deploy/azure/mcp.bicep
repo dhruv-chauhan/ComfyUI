@@ -9,6 +9,7 @@ param studioAudience string
 param apiClientId string
 param codexClientId string
 param claudeClientId string
+param transferClientId string
 param ownerId string
 param creatorIds string = ''
 param image string = ''
@@ -71,10 +72,15 @@ resource mcp 'Microsoft.App/containerApps@2024-03-01' = if (!empty(image)) {
       registries: [{ server: registry.properties.loginServer, identity: identity.id }]
     }
     template: {
+      volumes: [{name: 'studio', storageType: 'AzureFile', storageName: 'comfyui-data'}]
       scale: { minReplicas: 1, maxReplicas: 1 }
       containers: [{
         name: 'mcp'
         image: image
+        volumeMounts: [
+          {volumeName: 'studio', mountPath: '/media/input', subPath: 'input'}
+          {volumeName: 'studio', mountPath: '/media/output', subPath: 'output'}
+        ]
         resources: { cpu: json('0.25'), memory: '0.5Gi' }
         env: [
           { name: 'AZURE_CLIENT_ID', value: identity.properties.clientId }
@@ -85,6 +91,7 @@ resource mcp 'Microsoft.App/containerApps@2024-03-01' = if (!empty(image)) {
           { name: 'TENANT_ID', value: tenant().tenantId }
           { name: 'API_ID', value: apiClientId }
           { name: 'CLIENT_IDS', value: '${codexClientId},${claudeClientId}' }
+          { name: 'TRANSFER_ID', value: transferClientId }
           { name: 'OWNER_ID', value: ownerId }
           { name: 'CREATOR_IDS', value: creatorIds }
         ]
