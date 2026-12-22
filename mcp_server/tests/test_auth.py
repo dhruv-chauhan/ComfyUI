@@ -26,6 +26,12 @@ def client():
         yield c
 
 
+@pytest.fixture(autouse=True)
+def policy(monkeypatch, memory_blob):
+    monkeypatch.setattr(app.governance, "blob", memory_blob)
+    monkeypatch.setattr(app.governance, "initialized", False)
+
+
 def call(client, **overrides):
     return client.post("/mcp", headers={"Authorization": "Bearer " + token(**overrides)},
                        json={"jsonrpc": "2.0", "id": 1, "method": "tools/call",
@@ -38,6 +44,36 @@ def test_protected_resource(client):
     assert app.metadata in res.headers["www-authenticate"]
     assert client.get(app.metadata + "/mcp").json()["resource"] == app.origin + "/mcp"
     assert client.get("/prompt").status_code == 404
+
+
+def admin_headers(**claims):
+    args = {"scp": "governance.manage", "azp": "admin", **claims}
+    return {"Authorization": "Bearer " + token(**args), "Origin": app.origin}
+
+
+def test_admin_boundary(client):
+    assert client.get("/admin").status_code == 200
+    assert client.get("/admin/api").status_code == 401
+    for claims in [{"oid": "guest"}, {"azp": "codex"}, {"azp": "transfer"}, {"scp": "mcp.access"}]:
+        headers = admin_headers(**claims)
+        assert client.get("/admin/api", headers=headers).status_code == 403
+        assert client.post("/admin/api", headers=headers, json={}).status_code == 403
+    assert call(client, azp="admin", scp="governance.manage").status_code == 403
+
+
+def test_owner_controls(client):
+    headers = admin_headers()
+    response = client.get("/admin/api", headers=headers)
+    assert response.status_code == 200
+    policy = response.json()["policy"]
+    assert policy["mode"] == "open" and policy["monthly"] is None
+    policy["members"]["guest"]["access"] = "Suspended"
+    payload = {"action": "save", "policy": policy, "revision": 0}
+    assert client.post("/admin/api", headers={**headers, "Origin": "https://other.org"}, json=payload).status_code == 403
+    assert client.post("/admin/api", headers=headers, json=payload).status_code == 200
+    assert client.post("/admin/api", headers=headers, json=payload).status_code == 409
+    assert call(client, oid="guest").json()["result"]["isError"]
+    assert not call(client).json()["result"]["isError"]
 
 
 def test_actor_is_per_request(client):

@@ -266,7 +266,7 @@ The smoke test checks node registration and local processing. It does not verify
 
 ## Optional agent access
 
-Follow the [MCP setup guide](MCP_SETUP.md) to enable workflow authoring, media transfer and job control from Codex and Claude Code with individual Entra identities. Keep the studio bootstrap state. Every user on the MCP allowlist can access shared media and submit billable Foundry jobs.
+Follow the [MCP setup guide](MCP_SETUP.md) to enable workflow authoring, media transfer and job control from Codex and Claude Code with individual Entra identities. Keep the studio bootstrap state. By default, all configured users can access shared media and submit billable Foundry jobs. Give the owner the [governance dashboard](MCP_SETUP.md#owner-dashboard) URL for configuring access, approvals and call limits.
 
 ## Updates and recovery
 

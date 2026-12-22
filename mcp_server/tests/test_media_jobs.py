@@ -90,7 +90,7 @@ def jobs():
         "FoundryKlingTextToVideo": {"input": {"required": widgets}, "output": ["VIDEO", "STRING"]},
         "SaveVideo": {"input": {"required": {"video": ["VIDEO"]}}, "output": []},
     }
-    return Jobs(studio)
+    return Jobs(studio, Mock(reserve=Mock(return_value=None)))
 
 
 def test_compile_matches_starter(jobs):

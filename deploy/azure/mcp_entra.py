@@ -32,8 +32,16 @@ def main():
     scope = {'id': state['scope'], 'value': 'mcp.access', 'type': 'Admin', 'isEnabled': True,
              'adminConsentDisplayName': 'Access the shared media studio',
              'adminConsentDescription': 'Access workflows, media and jobs with the signed-in user’s studio permissions.'}
+    admin_scope = {**scope, 'id': state.setdefault('adminScope', str(uuid.uuid4())), 'value': 'governance.manage',
+                   'adminConsentDisplayName': 'Manage shared studio governance',
+                   'adminConsentDescription': 'Manage MCP policies and approve requests as the studio owner.'}
+    args.state.write_text(json.dumps(state, indent=2))
     clients = {'codex': 'http://127.0.0.1/callback', 'claude': 'http://localhost:8765/callback',
-               'transfer': 'http://localhost'}
+               'transfer': 'http://localhost', 'admin': args.url.removesuffix('/mcp') + '/admin'}
+
+    def permission(name):
+        return state['adminScope'] if name == 'admin' else state['scope']
+
     for name in ['api', *clients]:
         title = 'comfyui-mcp-' + name
         if name not in state:
@@ -45,18 +53,18 @@ def main():
         app = state[name]
         if name == 'api':
             graph('PATCH', 'applications/' + app['objectId'], {'api': {
-                'requestedAccessTokenVersion': 2, 'oauth2PermissionScopes': [scope]}})
+                'requestedAccessTokenVersion': 2, 'oauth2PermissionScopes': [scope, admin_scope]}})
             graph('PATCH', 'applications/' + app['objectId'], {'identifierUris': [args.url]})
         else:
             graph('PATCH', 'applications/' + app['objectId'], {
-                'publicClient': {'redirectUris': [clients[name]]},
+                'spa' if name == 'admin' else 'publicClient': {'redirectUris': [clients[name]]},
                 'requiredResourceAccess': [{'resourceAppId': state['api']['clientId'],
-                                            'resourceAccess': [{'type': 'Scope', 'id': state['scope']}]}]})
+                                            'resourceAccess': [{'type': 'Scope', 'id': permission(name)}]}]})
         if not az('ad', 'sp', 'list', '--filter', "appId eq '" + app['clientId'] + "'"):
             az('ad', 'sp', 'create', '--id', app['clientId'])
         logging.info('%s %s', title, app['clientId'])
     graph('PATCH', 'applications/' + state['api']['objectId'], {'api': {
-        'preAuthorizedApplications': [{'appId': state[n]['clientId'], 'delegatedPermissionIds': [state['scope']]}
+        'preAuthorizedApplications': [{'appId': state[n]['clientId'], 'delegatedPermissionIds': [permission(n)]}
                                       for n in clients]}})
 
 

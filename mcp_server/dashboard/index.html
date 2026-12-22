@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Governance · ComfyUI Studio</title>
+<link rel="stylesheet" href="/admin/app.css">
+<script defer src="/admin/msal.js"></script>
+<script defer src="/admin/app.js"></script>
+</head>
+<body>
+<header><div class="inner">
+<svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#7456E8"/><g stroke="white" stroke-width="1.8" fill="none"><path d="M9 10h13v12H9zM10 11l12 11"/><circle cx="9" cy="10" r="3" fill="#7456E8"/><circle cx="23" cy="22" r="3" fill="#7456E8"/></g></svg>
+<strong>ComfyUI</strong><span class="divider">/</span> MCP Studio
+<span class="spacer"></span><span id="owner"></span><button id="logout" hidden>Sign out</button>
+</div></header>
+<main>
+<section id="gate">
+<small>OWNER ACCESS</small><h1>Studio governance</h1>
+<p>Sign in with the studio owner’s Microsoft account to manage MCP access and usage.</p>
+<button class="primary" id="login" disabled>Sign in with Microsoft</button>
+</section>
+<div id="notice" role="status" hidden></div>
+<div id="controls" hidden>
+<div class="row heading">
+<div><h1>Governance</h1><p>Controls apply to MCP clients. Direct ComfyUI runs are separate.</p></div>
+<div class="actions"><button id="refresh">Refresh</button><button class="primary" id="save" disabled>Save changes</button></div>
+</div>
+<section class="summary">
+<div><small>Paid MCP jobs</small><b id="mode"></b></div>
+<div><small>Calls this month</small><b id="usage"></b></div>
+<div><small>Enabled models</small><b id="count"></b></div>
+<div><small>Awaiting review</small><b id="pending"></b></div>
+</section>
+<section id="reviews" hidden><h2>Approval requests</h2><p>Approval lets the requester submit this preview once before expiry. It won’t start the job.</p><div id="requests"></div></section>
+<form id="policy">
+<section>
+<h2>Paid generation</h2>
+<div class="policy">
+<div><div class="segment" role="group" aria-label="Paid job policy">
+<button type="button" data-mode="open">Allow</button>
+<button type="button" data-mode="review">Review creators</button>
+<button type="button" data-mode="paused">Pause all</button>
+</div><p id="hint"></p></div>
+<div><label for="monthly">Studio limit per month</label><input type="number" min="1" max="1000000" placeholder="Unlimited" id="monthly"></div>
+</div>
+<details id="models"><summary id="modelTitle">Model availability</summary><div id="choices"></div></details>
+</section>
+<section><h2>Team access</h2><p>Limits count one call per Foundry node at submission, including cached and unsuccessful attempts. Reset at midnight UTC.</p>
+<div class="members"><div class="grid labels"><small>Member</small><small>Access</small><small>Today</small><small>Daily limit</small></div><div id="people"></div></div>
+<details><summary>What each role can do</summary><p>Creators can edit and run workflows. Editors can edit and upload without running jobs. Viewers can read and download. Suspended members cannot use studio tools. Membership and owner identity are managed in Azure.</p></details>
+</section>
+</form>
+<section><div class="row"><h2>Recent activity</h2><small>UTC</small></div><div id="events"></div><button id="more" hidden>Show more</button></section>
+</div>
+</main>
+</body></html>

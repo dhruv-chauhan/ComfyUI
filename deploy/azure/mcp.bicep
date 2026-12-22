@@ -10,7 +10,9 @@ param apiClientId string
 param codexClientId string
 param claudeClientId string
 param transferClientId string
+param adminClientId string
 param ownerId string
+param memberNames object = {}
 param creatorIds string = ''
 param image string = ''
 
@@ -92,7 +94,9 @@ resource mcp 'Microsoft.App/containerApps@2024-03-01' = if (!empty(image)) {
           { name: 'API_ID', value: apiClientId }
           { name: 'CLIENT_IDS', value: '${codexClientId},${claudeClientId}' }
           { name: 'TRANSFER_ID', value: transferClientId }
+          { name: 'ADMIN_ID', value: adminClientId }
           { name: 'OWNER_ID', value: ownerId }
+          { name: 'MEMBER_NAMES', value: string(memberNames) }
           { name: 'CREATOR_IDS', value: creatorIds }
         ]
         probes: [{
