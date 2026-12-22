@@ -89,3 +89,12 @@ def test_bad_graph(studio):
     with pytest.raises(ToolError, match="not installed"):
         studio.save("broken.json", graph, "guest", "create")
     studio.history.upload_blob.assert_not_called()
+
+
+def test_invalid_last_link_and_duplicate_reference(studio):
+    graph = workflow()
+    graph["last_link_id"] = True
+    assert validate(graph, studio.schemas())
+    graph["last_link_id"] = 1
+    graph["nodes"][0]["outputs"][0]["links"].append(1)
+    assert validate(graph, studio.schemas())

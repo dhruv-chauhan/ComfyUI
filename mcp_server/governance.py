@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from typing import Literal
 
 from azure.core import MatchConditions
-from azure.core.exceptions import ResourceExistsError, ResourceModifiedError, ResourceNotFoundError
+from azure.core.exceptions import ResourceExistsError, ResourceModifiedError
 from mcp.server.fastmcp.exceptions import ToolError
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -15,7 +15,8 @@ from validation import MODELS
 READ = {"whoami", "get_governance", "list_foundry_models", "list_nodes", "get_node_schema", "list_workflows",
         "get_workflow", "get_workflow_version", "list_workflow_versions", "validate_workflow",
         "list_media", "get_media", "download_media", "list_jobs", "get_job"}
-EDIT = {"create_workflow", "duplicate_workflow", "update_workflow", "restore_workflow", "upload_media", "preview_job"}
+EDIT = {"create_workflow", "duplicate_workflow", "update_workflow", "restore_workflow", "upload_media",
+        "copy_output_to_input", "preview_job"}
 
 
 class Member(BaseModel):
@@ -56,21 +57,18 @@ class Governance:
         self.owner = owner
         self.roster = {owner: "Owner", **{c: "Creator" for c in creators if c and c != owner}}
         self.names = names or {}
-        self.initialized = False
+
+    def initialize(self):
+        """Only the owner can explicitly initialize a new store, never overwrite one."""
+        state = {"revision": 0, "policy": Policy(members={}).model_dump(), "events": [], "requests": {}}
+        event(state, self.owner, "Initialized", "Owner created the initial policy")
+        try:
+            self.blob.upload_blob(json.dumps(state).encode(), overwrite=False)
+        except ResourceExistsError as exc:
+            raise Conflict("Policy already exists. Refresh the dashboard.") from exc
 
     def load(self):
-        try:
-            data = self.blob.download_blob()
-        except ResourceNotFoundError:
-            if self.initialized:
-                raise
-            initial = {"revision": 0, "policy": Policy(members={}).model_dump(), "events": [], "requests": {}}
-            try:
-                self.blob.upload_blob(json.dumps(initial).encode(), overwrite=False)
-            except ResourceExistsError:
-                pass
-            data = self.blob.download_blob()
-        self.initialized = True
+        data = self.blob.download_blob()
         state = json.loads(data.readall())
         policy = Policy.model_validate(state["policy"])
         policy.members = {oid: policy.members.get(oid, Member(access=role)) for oid, role in self.roster.items()}
@@ -84,13 +82,15 @@ class Governance:
     def change(self, mutate):
         for _ in range(6):
             state, etag = self.load()
+            previous = state["events"]
             result = mutate(state)
             try:
                 self.blob.upload_blob(json.dumps(state).encode(), overwrite=True, etag=etag,
                                       match_condition=MatchConditions.IfNotModified)
             except (ResourceModifiedError, ResourceExistsError):
                 continue
-            logging.info("governance %s", json.dumps(state["events"][0]))
+            if state["events"] is not previous:
+                logging.info("governance %s", json.dumps(state["events"][0]))
             return result
         raise Conflict("Studio busy. Refresh and try again.")
 
@@ -201,10 +201,10 @@ class Governance:
                                                          "quality", "size", "take", "generate_audio")}
                                                for m in details["models"]]}
                         state["requests"][uid] = review
+                        event(state, oid, "Review requested", path, uid)
                     if review["fingerprint"] != record["fingerprint"]:
                         return reject("Review does not match the preview.")
                     if review["status"] != "approved":
-                        event(state, oid, "Review requested", path, uid)
                         return {"preview_id": uid, "status": "pending_owner_approval", "expires": record["expires"],
                                 "next": "No job queued. Check get_governance with preview_id, then submit this same preview once approved."}
                 state["used"] += count

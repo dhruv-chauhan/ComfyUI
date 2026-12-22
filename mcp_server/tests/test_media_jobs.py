@@ -12,9 +12,10 @@ import media_store
 import foundry_workflow
 import media_workflow
 from foundry_workflow import graph, inputs, workflow
-from job_control import Jobs, compile_graph
+from governance import Governance
+from job_control import Jobs, compile_graph, video_inputs
 from mcp_transfer import transfer
-from studio import JobNotFound
+from studio import JobNotFound, JobRejected
 
 
 @pytest.fixture
@@ -154,6 +155,25 @@ def test_preflight_and_idempotence(jobs):
     jobs.studio.request.assert_called_once()
 
 
+def test_creator_review_applies_to_exactly_one_submission(jobs, memory_blob):
+    gov = Governance(SimpleNamespace(get_blob_client=lambda _: memory_blob), "owner", ["guest"])
+    gov.initialize()
+    gov.save(0, {**gov.dashboard()["policy"], "mode": "review", "monthly": 1})
+    jobs.governance = gov
+    uid = jobs.preview("shot.json", "guest")["preview_id"]
+    assert jobs.submit(uid, "guest", True)["status"] == "pending_owner_approval"
+    jobs.studio.request.assert_not_called()
+    gov.decide(uid, "approved")
+    jobs.studio.request.return_value = {"prompt_id": uid}
+    assert jobs.submit(uid, "guest", True)["status"] == "submitted"
+    assert jobs.submit(uid, "guest", True)["already_attempted"]
+    second = jobs.preview("other.json", "guest")["preview_id"]
+    with pytest.raises(ToolError, match="Monthly"):
+        jobs.submit(second, "guest", True)
+    assert gov.report("guest")["studio_used_month"] == 1
+    jobs.studio.request.assert_called_once()
+
+
 def test_changed_graph(jobs):
     uid = jobs.preview("shot.json", "guest")["preview_id"]
     jobs.studio.read.return_value["revision"] = "new"
@@ -181,4 +201,68 @@ def test_cancellation(jobs):
     jobs.cancel(uid, {"object_id": "owner", "role": "Owner"})
     jobs.studio.request.assert_called_with(f"/api/jobs/{uid}/cancel", {})
     jobs.studio.request.side_effect = JobNotFound()
-    assert jobs.status(uid)["status"] == "cancelled"
+    assert jobs.status(uid)["status"] == "cancellation_requested"
+
+
+def test_terminal_receipt_survives_history_loss(jobs):
+    uid = jobs.preview("shot.json", "guest")["preview_id"]
+    jobs.studio.request.return_value = {"prompt_id": uid}
+    jobs.submit(uid, "guest", True)
+    jobs.studio.request.return_value = {"id": uid, "status": "completed",
+                                        "workflow": {"prompt": "PRIVATE"}, "outputs": {}}
+    assert jobs.status(uid)["status"] == "completed"
+    jobs.studio.request.side_effect = JobNotFound()
+    cached = jobs.status(uid)
+    assert cached["status"] == "completed" and cached["from_history"]
+    assert "PRIVATE" not in str(cached)
+
+
+def test_rejected_status(jobs):
+    uid = jobs.preview("shot.json", "guest")["preview_id"]
+    jobs.studio.request.side_effect = JobRejected("Check node 2")
+    with pytest.raises(JobRejected):
+        jobs.submit(uid, "guest", True)
+    jobs.studio.request.side_effect = JobNotFound()
+    assert jobs.status(uid)["status"] == "rejected"
+    assert jobs.submit(uid, "guest", True)["already_attempted"]
+
+
+def test_load_video_and_reuse(media, jobs):
+    output = media / "output" / "shot.mp4"
+    output.write_bytes(b"0000ftypmp42")
+    item = media_store.reuse_output("output/shot.mp4")
+    assert media_store.resolve(item["path"]).read_bytes() == output.read_bytes()
+    assert media_store.reuse_output("output/shot.mp4")["path"] != item["path"]
+    with pytest.raises(ToolError):
+        media_store.reuse_output(item["path"])
+    schema = jobs.studio.schemas()
+    schema["LoadVideo"] = {"input": {"required": {"file": ["COMBO"]}}, "output": ["VIDEO"]}
+    editor = workflow()
+    editor["nodes"][0].update(type="LoadVideo", widgets_values=[item["input_name"]])
+    prompt, details = compile_graph(editor, schema)
+    assert prompt["1"]["inputs"] == {"file": item["input_name"]}
+    assert not details["requires_paid_confirmation"]
+
+
+def test_video_options():
+    schema = {"input": {"optional": {
+        k: ["COMBO", {"options": [v]}] for k, v in zip(
+            ("bit_depth", "color_space", "chroma_subsampling", "codec"), (8, "sRGB", "420", "none"))}}}
+    node = {"widgets_values": [24, 8, "sRGB", "420", "none"]}
+    assert video_inputs(node, schema) == {"fps": 24, "bit_depth": 8, "color_space": "sRGB",
+                                        "chroma_subsampling": "420", "codec": "none"}
+    node["inputs"] = [{"name": "fps", "link": 2}]
+    assert "fps" not in video_inputs(node, schema)
+    node["widgets_values"][-1] = "invalid"
+    with pytest.raises(ToolError):
+        video_inputs(node, schema)
+
+
+def test_reject_disconnected_paid_nodes(jobs):
+    editor = workflow()
+    extra = deepcopy(editor["nodes"][0])
+    extra.update(id=3, outputs=[])
+    editor["last_node_id"] = 3
+    editor["nodes"].append(extra)
+    with pytest.raises(ToolError, match="Save node"):
+        compile_graph(editor, jobs.studio.schemas())

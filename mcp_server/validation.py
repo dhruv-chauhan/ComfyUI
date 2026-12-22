@@ -60,6 +60,8 @@ def validate(graph, schemas):
             return ["Workflow exceeds 1 MiB"]
         if graph["version"] != 0.4 or not isinstance(graph["nodes"], list) or not isinstance(graph["links"], list):
             return ["Use editor JSON version 0.4 with nodes and links arrays"]
+        if any(type(graph[key]) is not int or graph[key] < 0 for key in ("last_node_id", "last_link_id")):
+            return ["Invalid last_node_id or last_link_id"]
         nodes = {}
         errors = []
         for node in graph["nodes"]:
@@ -101,11 +103,15 @@ def validate(graph, schemas):
             connected = set()
             for i, entry in enumerate(node.get("inputs", [])):
                 if entry.get("link") is not None:
+                    if entry["name"] in connected or type(entry["link"]) is not int:
+                        errors.append(f"Node {nid}: invalid or duplicated input link")
                     connected.add(entry["name"])
                     if ends.get(entry["link"]) != (nid, i):
                         errors.append(f"Node {nid}: dangling input")
             for i, output in enumerate(node.get("outputs", [])):
-                if any(starts.get(link) != (nid, i) for link in output.get("links") or []):
+                ids = output.get("links") or []
+                if (not isinstance(ids, list) or len(set(ids)) != len(ids)
+                        or any(type(link) is not int or starts.get(link) != (nid, i) for link in ids)):
                     errors.append(f"Node {nid}: dangling output")
             for name, spec in schemas[node["type"]]["input"].get("required", {}).items():
                 if spec[0] in ("IMAGE", "VIDEO", "AUDIO", "MASK", "LATENT", "MODEL", "VAE", "CLIP", "CONDITIONING") and name not in connected:

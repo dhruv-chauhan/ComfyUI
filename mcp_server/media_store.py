@@ -3,6 +3,8 @@ import base64
 import hashlib
 import os
 import re
+import shutil
+import tempfile
 import threading
 import time
 import uuid
@@ -92,6 +94,34 @@ def read_chunk(path, offset, length):
         stream.seek(offset)
         data = stream.read(length)
     return {**info, "data_base64": base64.b64encode(data).decode(), "next_offset": offset + len(data)}
+
+
+def reuse_output(path):
+    """Publish a completed output as a new input without a round trip through the agent."""
+    if not path.startswith("output/"):
+        raise ToolError("Select a saved output/ media file.")
+    source = resolve(path)
+    stat = source.stat()
+    if not 0 < stat.st_size <= MAX_UPLOAD:
+        raise ToolError("Choose a nonempty output up to 512 MiB.")
+    folder = ROOT / "input" / ".mcp"
+    folder.mkdir(exist_ok=True)
+    target = folder.parent / ("mcp-" + uuid.uuid4().hex + source.suffix.lower())
+    with source.open("rb") as reader:
+        check_header(source, reader.read(16))
+        reader.seek(0)
+        with tempfile.NamedTemporaryFile(dir=folder, suffix=".part", delete=False) as writer:
+            partial = Path(writer.name)
+            try:
+                shutil.copyfileobj(reader, writer, CHUNK)
+                writer.flush()
+                if writer.tell() != stat.st_size or source.stat().st_mtime_ns != stat.st_mtime_ns:
+                    raise ToolError("Output is still changing. Wait for the job to finish.")
+            except Exception:
+                partial.unlink(missing_ok=True)
+                raise
+    partial.rename(target)
+    return {**describe(target), "input_name": target.name}
 
 
 def upload(owner, filename, data_base64, upload_id, offset, final, sha256):

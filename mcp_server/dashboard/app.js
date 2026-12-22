@@ -91,6 +91,7 @@ function activity() {
 
 function render(data) {
   state = data;
+  $("missing").hidden = true;
   draft = structuredClone(state.policy);
   $("gate").hidden = true;
   $("controls").hidden = false;
@@ -160,6 +161,12 @@ async function sync(body) {
     }
     const data = await response.json();
     if (!response.ok) {
+      if (data.missing) {
+        $("missing").hidden = false;
+        $("gate").hidden = true;
+        $("controls").hidden = true;
+        $("logout").hidden = false;
+      }
       throw new Error(data.error || "Refresh and try again.");
     }
     render(data);
@@ -204,6 +211,9 @@ document.querySelectorAll(".segment button").forEach(btn => {
 });
 $("policy").onsubmit = e => e.preventDefault();
 $("more").onclick = () => { visible += 10; activity(); };
+$("initialize").onclick = () => {
+  if (confirm("Create a new policy with paid jobs allowed and no quotas?")) sync({action:"initialize"});
+};
 $("refresh").onclick = () => { if (dirty()) render(state); sync(); };
 $("save").onclick = () => {
   if ($("policy").reportValidity()) sync({action:"save", revision:state.revision, policy:draft});

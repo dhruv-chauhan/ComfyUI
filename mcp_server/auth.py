@@ -3,6 +3,7 @@ from contextvars import ContextVar
 from pathlib import Path
 
 import jwt
+from azure.core.exceptions import ResourceNotFoundError
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, RedirectResponse
@@ -76,7 +77,9 @@ class Entra:
                 if request.headers.get("origin") != self.origin:
                     return JSONResponse({}, 403)
                 data = await request.json()
-                if data["action"] == "save":
+                if data["action"] == "initialize":
+                    await run_in_threadpool(self.governance.initialize)
+                elif data["action"] == "save":
                     await run_in_threadpool(self.governance.save, data["revision"], data["policy"])
                 elif data["action"] == "review":
                     await run_in_threadpool(self.governance.decide, data["id"], data["decision"])
@@ -89,6 +92,8 @@ class Entra:
             return JSONResponse({"error": "Invalid policy or request."}, 400)
         except Conflict as exc:
             return JSONResponse({"error": str(exc)}, 409)
+        except ResourceNotFoundError:
+            return JSONResponse({"error": "Policy missing. Studio tools are locked.", "missing": True}, 503)
         except Exception:
             return JSONResponse({"error": "Policy store unavailable. Refresh before retrying."}, 503)
 

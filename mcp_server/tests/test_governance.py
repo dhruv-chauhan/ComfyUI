@@ -11,7 +11,9 @@ MODEL = "Fal-Kling-V3-Pro"
 
 @pytest.fixture
 def gov(memory_blob):
-    return Governance(SimpleNamespace(get_blob_client=lambda _: memory_blob), "owner", ["guest"])
+    service = Governance(SimpleNamespace(get_blob_client=lambda _: memory_blob), "owner", ["guest"])
+    service.initialize()
+    return service
 
 
 def reserve(gov, uid="first", oid="guest", count=1):
